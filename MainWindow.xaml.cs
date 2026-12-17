@@ -28,9 +28,6 @@ namespace ClimateMonitor
         private double _lastValidHumid = 63.0;
         private bool _isConnected = false;
 
-        // Строка подключения к твоей БД SensorArduino (укажи свой пароль вместо root)
-        private readonly string _connString = "Host=localhost;Port=5432;Username=postgres;Password=5432;Database=SensorArduino";
-
         private readonly List<double> _tempHistory = new List<double>();
         private readonly List<double> _humidHistory = new List<double>();
         public ObservableCollection<LogEntry> HistoryLogs { get; set; } = new ObservableCollection<LogEntry>();
