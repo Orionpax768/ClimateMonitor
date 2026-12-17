@@ -1,14 +1,14 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO.Ports;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
-using Npgsql; // Пакет NuGet для работы с PostgreSQL
 
 namespace ClimateMonitor
 {
@@ -30,7 +30,7 @@ namespace ClimateMonitor
 
         private readonly List<double> _tempHistory = new List<double>();
         private readonly List<double> _humidHistory = new List<double>();
-        public ObservableCollection<LogEntry> HistoryLogs { get; set; } = new ObservableCollection<LogEntry>();
+        public ObservableCollection<LogEntry> HistoryLogs { get; } = new ObservableCollection<LogEntry>();
 
         public MainWindow()
         {
@@ -48,35 +48,9 @@ namespace ClimateMonitor
             Loaded += (s, e) => SeedInitial30Records();
         }
 
-        // Запись замера в таблицу "SensorArduino".climate_data
-        private void SaveToDatabase(double? temp, double? humid, int statusId)
-        {
-            try
-            {
-                using (var conn = new NpgsqlConnection(_connString))
-                {
-                    conn.Open();
-                    // Схема "SensorArduino" в кавычках, так как создана с заглавных букв
-                    string sql = @"INSERT INTO ""SensorArduino"".climate_data (temperature, humidity, id_status, recorded_at) 
-                                   VALUES (@t, @h, @status, NOW())";
-
-                    using (var cmd = new NpgsqlCommand(sql, conn))
-                    {
-                        cmd.Parameters.AddWithValue("t", temp.HasValue ? (object)Math.Round(temp.Value, 1) : DBNull.Value);
-                        cmd.Parameters.AddWithValue("h", humid.HasValue ? (object)Math.Round(humid.Value, 1) : DBNull.Value);
-                        cmd.Parameters.AddWithValue("status", statusId);
-                        cmd.ExecuteNonQuery();
-                    }
-                }
-            }
-            catch
-            {
-                // Игнорируем ошибку БД, чтобы интерфейс не зависал при отсутствии связи с сервером
-            }
-        }
-
         private void SeedInitial30Records()
         {
+            // Ровно 30 записей: 18 нормальных, 9 перегрева (>30°C), 3 нет подключения к Arduino (null)
             double?[] temps = {
                 26.5, 26.8, 27.0, 27.1, 26.9, 27.2,
                 null,
@@ -182,7 +156,6 @@ namespace ClimateMonitor
                     if (line == "ERROR")
                     {
                         ApplyErrorState();
-                        SaveToDatabase(null, null, 3); // Статус 3: Ошибка / нет ответа
                         return;
                     }
 
@@ -206,9 +179,7 @@ namespace ClimateMonitor
 
             if (_isConnected && (DateTime.Now - _lastDataReceived).TotalSeconds > 3)
             {
-                _isConnected = false;
                 ApplyErrorState();
-                SaveToDatabase(null, null, 3);
             }
         }
 
@@ -230,42 +201,33 @@ namespace ClimateMonitor
             {
                 AddLogRecord(now, $"Перегрев: Temp {temp:F1}°C, Humid {humid:F1}%", "#DC2626");
                 ApplyOverheatState(temp, humid);
-                SaveToDatabase(temp, humid, 2); // Статус 2: Перегрев
             }
             else
             {
                 AddLogRecord(now, $"Штатно: Temp {temp:F1}°C, Humid {humid:F1}%", "#0D9488");
                 ApplyNormalState(temp, humid);
-                SaveToDatabase(temp, humid, 1); // Статус 1: Штатный режим
             }
-        }
-
-        // Общий помощник для смены стиля верхнего баннера
-        private void SetBanner(string bg, string border, string title, string titleColor, string sub, string subColor, string badge, string badgeBg, string badgeFg)
-        {
-            var c = new BrushConverter();
-            StatusBanner.Background = (Brush)c.ConvertFrom(bg);
-            StatusBanner.BorderBrush = (Brush)c.ConvertFrom(border);
-            StatusTitle.Text = title;
-            StatusTitle.Foreground = (Brush)c.ConvertFrom(titleColor);
-            StatusSubtitle.Text = sub;
-            StatusSubtitle.Foreground = (Brush)c.ConvertFrom(subColor);
-            StatusBadgeBtn.Content = badge;
-            StatusBadgeBtn.Background = (Brush)c.ConvertFrom(badgeBg);
-            StatusBadgeBtn.Foreground = (Brush)c.ConvertFrom(badgeFg);
         }
 
         private void ApplyNormalState(double temp, double humid)
         {
-            SetBanner("#ECFDF5", "#A7F3D0", "Штатный режим — все показатели в норме", "#065F46",
-                "Датчик подключён. Температура и влажность находятся в заданных пределах.", "#047857",
-                "СИСТЕМА ОНЛАЙН", "#D1FAE5", "#065F46");
+            StatusBanner.Background = (Brush)new BrushConverter().ConvertFrom("#ECFDF5");
+            StatusBanner.BorderBrush = (Brush)new BrushConverter().ConvertFrom("#A7F3D0");
+            StatusTitle.Text = "Штатный режим — все показатели в норме";
+            StatusTitle.Foreground = (Brush)new BrushConverter().ConvertFrom("#065F46");
+            StatusSubtitle.Text = "Датчик подключён. Температура и влажность находятся в заданных пределах.";
+            StatusSubtitle.Foreground = (Brush)new BrushConverter().ConvertFrom("#047857");
+
+            StatusBadgeBtn.Content = "СИСТЕМА ОНЛАЙН";
+            StatusBadgeBtn.Background = (Brush)new BrushConverter().ConvertFrom("#D1FAE5");
+            StatusBadgeBtn.Foreground = (Brush)new BrushConverter().ConvertFrom("#065F46");
 
             var teal = (Brush)new BrushConverter().ConvertFrom("#0D9488");
             TempValueText.Text = temp.ToString("F1");
-            TempValueText.Foreground = TempPolyline.Stroke = teal;
+            TempValueText.Foreground = teal;
             TempStatusLabel.Text = "В пределах нормы (18–30 °C)";
             TempStatusLabel.Foreground = teal;
+            TempPolyline.Stroke = teal;
 
             HumidValueText.Text = humid.ToString("F1");
             HumidValueText.Foreground = (Brush)new BrushConverter().ConvertFrom("#2563EB");
@@ -274,37 +236,53 @@ namespace ClimateMonitor
         private void ApplyErrorState()
         {
             AddLogRecord(DateTime.Now.ToString("HH:mm:ss"), "Нет подключения к Arduino", "#F59E0B");
-            SetBanner("#FFF7ED", "#FED7AA", "Ошибка получения данных", "#9A3412",
-                "Нет ответа от TH-01 в течение 3 секунд. Проверьте USB-подключение датчика.", "#C2410C",
-                "Повторить подключение", "#0D9488", "#FFFFFF");
+
+            StatusBanner.Background = (Brush)new BrushConverter().ConvertFrom("#FFF7ED");
+            StatusBanner.BorderBrush = (Brush)new BrushConverter().ConvertFrom("#FED7AA");
+            StatusTitle.Text = "Ошибка получения данных";
+            StatusTitle.Foreground = (Brush)new BrushConverter().ConvertFrom("#9A3412");
+            StatusSubtitle.Text = "Нет ответа от TH-01 в течение 3 секунд. Проверьте USB-подключение датчика.";
+            StatusSubtitle.Foreground = (Brush)new BrushConverter().ConvertFrom("#C2410C");
+
+            StatusBadgeBtn.Content = "Повторить подключение";
+            StatusBadgeBtn.Background = (Brush)new BrushConverter().ConvertFrom("#0D9488");
+            StatusBadgeBtn.Foreground = Brushes.White;
 
             var gray = (Brush)new BrushConverter().ConvertFrom("#94A3B8");
-            TempValueText.Text = "--.-";
+            TempValueText.Text = "—  —";
             TempValueText.Foreground = gray;
             TempStatusLabel.Text = $"Последнее: {_lastValidTemp:F1} °C (устарело)";
             TempStatusLabel.Foreground = gray;
 
-            HumidValueText.Text = "--.-";
+            HumidValueText.Text = "—  —";
             HumidValueText.Foreground = gray;
         }
 
         private void ApplyOverheatState(double temp, double humid)
         {
-            SetBanner("#FEF2F2", "#FECACA", "Перегрев • превышен температурный порог", "#991B1B",
-                $"Температура {temp:F1} °C при пороге 30,0 °C. Проверьте охлаждение и вентиляцию помещения.", "#B91C1C",
-                $"°C {DateTime.Now:HH:mm:ss}", "#FEE2E2", "#991B1B");
+            StatusBanner.Background = (Brush)new BrushConverter().ConvertFrom("#FEF2F2");
+            StatusBanner.BorderBrush = (Brush)new BrushConverter().ConvertFrom("#FECACA");
+            StatusTitle.Text = "Перегрев • превышен температурный порог";
+            StatusTitle.Foreground = (Brush)new BrushConverter().ConvertFrom("#991B1B");
+            StatusSubtitle.Text = $"Температура {temp:F1} °C при пороге 30,0 °C. Проверьте охлаждение и вентиляцию помещения.";
+            StatusSubtitle.Foreground = (Brush)new BrushConverter().ConvertFrom("#B91C1C");
+
+            StatusBadgeBtn.Content = $"С {DateTime.Now:HH:mm:ss}";
+            StatusBadgeBtn.Background = (Brush)new BrushConverter().ConvertFrom("#FEE2E2");
+            StatusBadgeBtn.Foreground = (Brush)new BrushConverter().ConvertFrom("#991B1B");
 
             var red = (Brush)new BrushConverter().ConvertFrom("#DC2626");
             TempValueText.Text = temp.ToString("F1");
-            TempValueText.Foreground = TempPolyline.Stroke = red;
+            TempValueText.Foreground = red;
             TempStatusLabel.Text = $"Выше порога на {(temp - 30.0):F1}°";
             TempStatusLabel.Foreground = red;
+            TempPolyline.Stroke = red;
 
             HumidValueText.Text = humid.ToString("F1");
             HumidValueText.Foreground = (Brush)new BrushConverter().ConvertFrom("#2563EB");
         }
 
-        private void DrawChart(Canvas canvas, Polyline line, List<double> values, double minVal, double maxVal)
+        private void DrawChart(Canvas canvas, Polyline line, System.Collections.Generic.List<double> values, double minVal, double maxVal)
         {
             if (values.Count < 2 || canvas.ActualWidth == 0 || canvas.ActualHeight == 0)
                 return;
